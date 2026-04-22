@@ -1,0 +1,75 @@
+<script>
+  (function () {
+    if (window.__visitTrackerSent) return;
+    window.__visitTrackerSent = true;
+
+    function detectDeviceType() {
+      const ua = navigator.userAgent || '';
+      const mobile = /Android|webOS|iPhone|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua);
+      const tablet = /iPad|Tablet/i.test(ua) || (navigator.maxTouchPoints > 1 && /Macintosh/i.test(ua));
+      if (tablet) return 'tablet';
+      if (mobile) return 'phone';
+      return 'desktop';
+    }
+
+    function detectGpuInfo() {
+      try {
+        const canvas = document.createElement('canvas');
+        const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+        if (!gl) return {};
+        const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+        if (!debugInfo) return {};
+        return {
+          gpuVendor: gl.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL) || '',
+          gpuRenderer: gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) || ''
+        };
+      } catch (err) {
+        return {};
+      }
+    }
+
+    async function collectPayload() {
+      const uaData = navigator.userAgentData || null;
+      const highEntropy = uaData && uaData.getHighEntropyValues
+        ? await uaData.getHighEntropyValues(['platform', 'platformVersion', 'model'])
+        : {};
+      const gpu = detectGpuInfo();
+      return {
+        page: window.location.pathname,
+        referrer: document.referrer || '',
+        userAgent: navigator.userAgent || '',
+        platform: highEntropy.platform || navigator.platform || '',
+        model: highEntropy.model || '',
+        deviceType: uaData && typeof uaData.mobile === 'boolean'
+          ? (uaData.mobile ? 'phone' : detectDeviceType())
+          : detectDeviceType(),
+        browserLanguage: navigator.language || '',
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
+        screen: `${window.screen.width || 0}x${window.screen.height || 0}`,
+        hardwareConcurrency: navigator.hardwareConcurrency || '',
+        deviceMemory: navigator.deviceMemory || '',
+        maxTouchPoints: navigator.maxTouchPoints || 0,
+        gpuVendor: gpu.gpuVendor || '',
+        gpuRenderer: gpu.gpuRenderer || ''
+      };
+    }
+
+    collectPayload()
+      .then(function (payload) {
+        const body = JSON.stringify(payload);
+        if (navigator.sendBeacon) {
+          const blob = new Blob([body], { type: 'application/json' });
+          navigator.sendBeacon('/track_visit', blob);
+          return;
+        }
+        fetch('/track_visit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: body,
+          keepalive: true,
+          credentials: 'include'
+        }).catch(function () {});
+      })
+      .catch(function () {});
+  })();
+</script>
